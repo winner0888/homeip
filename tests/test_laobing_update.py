@@ -24,6 +24,18 @@ def fake_tarball() -> bytes:
     return buf.getvalue()
 
 
+class DefaultRepoTests(unittest.TestCase):
+    def test_update_and_install_default_to_winner0888_homeip(self):
+        # 一键更新/安装默认源统一为 winner0888/homeip，
+        # 避免装的是本仓库、更新却被上游覆盖回去
+        root = Path(__file__).resolve().parent.parent
+        for name in ("laobing_update.py", "vpngate_manager.py",
+                     "install.sh", "README.md", "docs/INSTALL.md"):
+            text = (root / name).read_text(encoding="utf-8")
+            self.assertIn("winner0888/homeip", text, name)
+            self.assertNotIn("zjh012600/laobing-homeip", text, name)
+
+
 class CheckMainTests(unittest.TestCase):
     def test_no_release_needed_and_unknown_current(self):
         payload = json.dumps({"sha": SHA, "commit": {
