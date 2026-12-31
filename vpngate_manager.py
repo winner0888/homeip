@@ -7230,7 +7230,9 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlsplit(self.path)
         m = re.fullmatch(r"/s/([A-Za-z0-9_-]{16,64})/?", parsed.path)
         if m:
-            s = lb.load_settings(DATA_DIR)
+            # 别名对应当前实际出口 IP 所在地，客户端刷新订阅即更新
+            s = lb.settings_with_exit_locations(
+                DATA_DIR, read_nodes(), get_state())
             if not secrets.compare_digest(m.group(1),
                                           str(s.get("subscription_token") or "")):
                 self.send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
@@ -7475,13 +7477,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(lb.status_payload(DATA_DIR, read_nodes(), get_state()))
         elif effective_path == "/api/laobing/sub":
             fmt = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("format", ["base64"])[0]
-            s = lb.load_settings(DATA_DIR)
+            s = lb.settings_with_exit_locations(
+                DATA_DIR, read_nodes(), get_state())
             if fmt == "clash":
                 self.send_bytes(lb.sg.clash_yaml(s).encode("utf-8"), "text/yaml; charset=utf-8")
             else:
                 self.send_bytes(lb.sg.subscription_base64(s).encode("utf-8"), "text/plain; charset=utf-8")
         elif effective_path == "/api/laobing/qr":
-            s = lb.load_settings(DATA_DIR)
+            s = lb.settings_with_exit_locations(
+                DATA_DIR, read_nodes(), get_state())
             text = urllib.parse.parse_qs(
                 urllib.parse.urlsplit(self.path).query).get("text", [""])[0]
             # 二维码只编码本机订阅短链，不做任意文本 QR 生成器

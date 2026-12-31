@@ -1113,8 +1113,77 @@ def heatmap(data_dir: Path, code: str):
             "note": "样本来自首发/替补/预备队/手动检测的隧道结论，端口通不算；未测时段为灰色。"}
 
 
+def _split_location_text(text):
+    """把 IP 富集的 location 文本拆成国家/州/市。
+
+    实际格式有两种："Japan · Nara · Nara-shi"（· 分隔）与
+    "Japan Nara Nara-shi"（空格拼接，后者无法可靠拆分，只取首尾）。
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return "", "", ""
+    if "·" in raw:
+        parts = [p.strip() for p in raw.split("·") if p.strip()]
+    else:
+        parts = raw.split()
+        if len(parts) > 2:
+            parts = [parts[0], " ".join(parts[1:-1]), parts[-1]]
+    while len(parts) < 3:
+        parts.append("")
+    return parts[0], parts[1], parts[2]
+
+
+def settings_with_exit_locations(data_dir: Path, nodes, state, settings=None):
+    """给设置注入当前实际出口所在地，供生成节点别名使用。
+
+    - direct（直连极速）：服务器本身公网 IP 的所在地（server_info 缓存）。
+    - home（家宽）：当前住宅出口 IP 的所在地。优先用出口探针实测的
+      exit_ip_info；探针未回时用当前首发节点的 IP 富集兜底。
+      隧道未连接时不注入——别名不能冒充一个还没连上的位置。
+    返回浅拷贝，不改动落盘设置；所在地随出口切换在下一次生成
+    订阅/面板状态时自动更新，客户端刷新订阅即同步新别名。
+    """
+    s = dict(settings) if settings is not None else load_settings(data_dir)
+    state = state or {}
+    nodes = nodes or []
+    server = server_info(data_dir, s.get("host", ""))
+    locations = {
+        "direct": {"country": server.get("country") or "",
+                   "region": server.get("region") or "",
+                   "city": server.get("city") or "",
+                   "country_code": server.get("country_code") or ""},
+        "home": {},
+    }
+    active = next((n for n in nodes
+                   if n.get("id") == state.get("active_openvpn_node_id")),
+                  None)
+    proxy_ip = str(state.get("proxy_ip") or "").strip()
+    if proxy_ip == "-":
+        proxy_ip = ""
+    connected = bool(state.get("proxy_ok") or state.get("tunnel_ready")
+                     or (active and proxy_ip))
+    if connected:
+        exit_info = state.get("exit_ip_info") or {}
+        loc_country, loc_region, loc_city = _split_location_text(
+            exit_info.get("location") or (active or {}).get("location"))
+        # 节点 country 为中文名（日本），location 多为英文（Japan），优先中文
+        locations["home"] = {
+            "country": ((active or {}).get("country")
+                        or exit_info.get("country") or loc_country),
+            "region": exit_info.get("region") or loc_region,
+            "city": exit_info.get("city") or loc_city,
+            "country_code": str(
+                exit_info.get("country_code")
+                or exit_info.get("geo_country_short")
+                or (active or {}).get("country_short") or "").upper(),
+        }
+    s["exit_locations"] = locations
+    return s
+
+
 def status_payload(data_dir: Path, nodes, state):
-    s = load_settings(data_dir)
+    # 注入当前出口所在地：面板节点名与订阅别名对应实际出口 IP 位置
+    s = settings_with_exit_locations(data_dir, nodes, state)
     exit_info = state.get("exit_ip_info") or {}
     residential = str(exit_info.get("ip_type", "")).lower() in (
         "residential", "住宅", "mobile", "移动")
