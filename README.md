@@ -24,7 +24,11 @@ bash <(curl -Ls https://raw.githubusercontent.com/zjh012600/laobing-homeip/main/
    装完可用内存 600MB+，可与其它服务同机共存。
 2. **五协议分工 + Kill-Switch**：Hysteria2 默认直连当极速节点，
    VLESS Reality / VMess WS / TUIC / AnyTLS 走住宅 IP，
-   面板逐协议一键切换出口，节点名带「直连极速 / 家宽」标签防登错。
+   面板逐协议一键切换出口，节点别名对应实际出口 IP 所在地
+   （如「🇯🇵 日本·奈良 | VLESS Reality | 家宽」，
+   「🇺🇸 美国·圣何塞 | Hysteria2 | 直连极速」），
+   出口切换后客户端刷新订阅即同步新别名；所在地未检测出时
+   回退「云上老兵」品牌名，不编造位置。
    家宽组断线即断、绝不回落机房 IP（宁可断网），DNS 同走隧道。
 3. **面板与证书体验**：明亮主题六 TAB（概览/节点池/首发阵容/
    节点订阅/代理设置/系统与日志），订阅短链+二维码本地生成。

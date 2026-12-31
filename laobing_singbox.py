@@ -90,9 +90,62 @@ def default_settings(host="YOUR_SERVER_IP"):
     }
 
 
+def _clean_place(value):
+    """所在地来自 IP 查询服务，进节点名/Clash YAML 前清掉分隔与控制字符。"""
+    text = str(value or "").strip()
+    for ch in "\r\n\t|:：#[]{}'\"":
+        text = text.replace(ch, " ")
+    return " ".join(text.split())[:32].strip(" ·-")
+
+
+def _flag_emoji(country_code):
+    code = str(country_code or "").strip().upper()
+    if len(code) != 2 or not code.isalpha():
+        return ""
+    return "".join(chr(0x1F1E6 + ord(ch) - ord("A")) for ch in code)
+
+
+def exit_location_label(settings, exit_key):
+    """实际出口 IP 所在地标签，如「🇯🇵 日本·奈良」；未知时返回空串。
+
+    settings["exit_locations"] 由面板层按当前出口注入：
+    {"home": {"country": "日本", "city": "奈良", "country_code": "JP"},
+     "direct": {...服务器 IP 所在地...}}
+    也兼容直接给字符串。查不到所在地绝不编造，调用方回退品牌名。
+    """
+    locations = settings.get("exit_locations") or {}
+    info = locations.get(exit_key) if isinstance(locations, dict) else None
+    if isinstance(info, str):
+        return _clean_place(info)
+    if not isinstance(info, dict):
+        return ""
+    parts = []
+    for field in ("country", "region", "city"):
+        place = _clean_place(info.get(field))
+        # 国家/州/市同名（如新加坡）只显示一次；城市与州同名亦去重
+        if place and place not in parts:
+            parts.append(place)
+    if not parts:
+        return ""
+    # 别名以国家·城市为主，州省只在没有城市时补位，避免名字过长
+    if len(parts) == 3:
+        parts = [parts[0], parts[2]]
+    label = "·".join(parts)
+    flag = _flag_emoji(info.get("country_code") or info.get("country_short"))
+    return f"{flag} {label}" if flag else label
+
+
 def node_name(key, settings):
+    """节点别名对应实际出口 IP 所在地。
+
+    例：🇯🇵 日本·奈良 | VLESS Reality | 家宽
+        🇺🇸 美国·圣何塞 | Hysteria2 | 直连极速
+    所在地未检测出来时回退「云上老兵 | 协议 | 出口」，不冒充位置。
+    """
     label = dict((k, n) for k, n, _, _ in PROTOCOLS)[key]
-    return f"云上老兵-{label}-{EXIT_LABEL[settings['exits'][key]]}"
+    exit_key = settings["exits"][key]
+    place = exit_location_label(settings, exit_key) or "云上老兵"
+    return f"{place} | {label} | {EXIT_LABEL[exit_key]}"
 
 
 def build_config(s, listen="0.0.0.0"):
@@ -195,7 +248,7 @@ def share_links(s):
             f"vless://{u}@{host}:{s['ports']['vless']}?encryption=none"
             f"&flow=xtls-rprx-vision&security=reality&sni={s['reality_sni']}"
             f"&fp=chrome&pbk={s['reality_public_key']}"
-            f"&sid={s['reality_short_id']}&type=tcp#{node_name('vless', s)}")
+            f"&sid={s['reality_short_id']}&type=tcp#{urllib.parse.quote(node_name('vless', s))}")
     if s["enabled"]["vmess"]:
         vm = {"v": "2", "ps": node_name("vmess", s), "add": host,
               "port": str(s["ports"]["vmess"]), "id": u, "aid": "0",
@@ -214,17 +267,17 @@ def share_links(s):
             q = f"sni={tls_sni}" + ("&insecure=1" if tls_insecure else "")
         links["hy2"] = (f"hysteria2://{pw}@{tls_host}:{s['ports']['hy2']}"
                         f"?{q}&upmbps={HY2_UP_MBPS}&downmbps={HY2_DOWN_MBPS}"
-                        f"#{node_name('hy2', s)}")
+                        f"#{urllib.parse.quote(node_name('hy2', s))}")
     if s["enabled"]["tuic"]:
         q = ("congestion_control=bbr&udp_relay_mode=native"
              f"&alpn=h3&sni={tls_sni}"
              + ("&allow_insecure=1" if tls_insecure else ""))
         links["tuic"] = (f"tuic://{u}:{pw}@{tls_host}:{s['ports']['tuic']}"
-                         f"?{q}#{node_name('tuic', s)}")
+                         f"?{q}#{urllib.parse.quote(node_name('tuic', s))}")
     if s["enabled"]["anytls"]:
         q = f"sni={tls_sni}" + ("&insecure=1" if tls_insecure else "")
         links["anytls"] = (f"anytls://{pw}@{tls_host}:{s['ports']['anytls']}"
-                           f"?{q}#{node_name('anytls', s)}")
+                           f"?{q}#{urllib.parse.quote(node_name('anytls', s))}")
     return links
 
 
